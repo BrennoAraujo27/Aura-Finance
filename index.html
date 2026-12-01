@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
@@ -233,6 +233,36 @@
                 </div>
               </div>
 
+              <!-- Resumo de Despesas Fixas & Recorrentes (Internet, Aluguel, etc.) -->
+              <div class="wealth-white-card" style="margin-bottom: 12px;">
+                <div class="wealth-card-top-row">
+                  <div>
+                    <span class="wealth-card-pill-label">Despesas Fixas & Recorrentes</span>
+                    <h4 class="wealth-section-title" style="margin: 2px 0 0;">Contas Mensais</h4>
+                  </div>
+                  <button type="button" class="btn-action-small" id="btnManageFixedExpenses">+ Gerenciar</button>
+                </div>
+
+                <div class="cards-limit-metrics">
+                  <div class="card-metric-col">
+                    <span class="c-label">Total Fixo</span>
+                    <span class="c-val text-coral" id="totalFixedAmount">R$ 0,00</span>
+                  </div>
+                  <div class="card-metric-col">
+                    <span class="c-label">Contas</span>
+                    <span class="c-val" id="totalFixedCount">0</span>
+                  </div>
+                  <div class="card-metric-col">
+                    <span class="c-label">Próximo Venc.</span>
+                    <span class="c-val text-slate" id="nextFixedDueDate" style="font-size: 12.5px;">Nenhum</span>
+                  </div>
+                </div>
+
+                <div class="cards-mini-list" id="fixedExpensesMiniList">
+                  <!-- Renderizado via JS com cada despesa fixa (Internet, Aluguel...) -->
+                </div>
+              </div>
+
               <!-- Quick Action Bar -->
               <div class="wealth-setup-bar">
                 <button type="button" class="btn-setup-real btn-setup-primary" id="btnQuickAddPurchase" title="Registrar uma compra no cartão ou débito">
@@ -454,6 +484,19 @@
                   <div>
                     <div class="wealth-option-title">Meus Cartões, Limites & Vencimentos</div>
                     <div class="wealth-option-sub" id="profileCardsSummary">Configurar cartões e datas de fatura</div>
+                  </div>
+                </div>
+                <span class="wealth-option-arrow">›</span>
+              </div>
+
+              <div class="wealth-option-card" id="btnManageFixedProfile">
+                <div class="wealth-option-left">
+                  <div class="wealth-option-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0D1527" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                  </div>
+                  <div>
+                    <div class="wealth-option-title">Despesas Fixas & Recorrentes</div>
+                    <div class="wealth-option-sub" id="profileFixedSummary">Internet, aluguel e contas mensais</div>
                   </div>
                 </div>
                 <span class="wealth-option-arrow">›</span>
@@ -792,6 +835,62 @@
           <button type="button" class="btn-primary" id="btnSaveProfileData">Salvar Dados</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GERENCIAR DESPESAS FIXAS & RECORRENTES (INTERNET, ALUGUEL, ETC.) -->
+  <div class="modal-overlay hidden" id="modalFixedExpenses">
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Despesas Fixas Mensais</h3>
+          <p class="section-subtitle">Contas recorrentes que você paga todo mês (Internet, Aluguel, Luz...)</p>
+        </div>
+        <button class="btn-close-modal" id="btnCloseFixedModal">&times;</button>
+      </div>
+
+      <!-- Formulário de Nova Despesa Fixa -->
+      <form id="formNewFixedExpense" onsubmit="return false;" style="margin-bottom: 20px; padding: 14px; background: #F8FAFC; border-radius: 12px; border: 1px solid #E2E8F0;">
+        <h4 style="margin: 0 0 10px 0; font-size: 13.5px; font-weight: 700; color: #0D1527;">+ Cadastrar Nova Conta Fixa</h4>
+        <div class="input-row-grid">
+          <div class="input-group">
+            <label for="fixedName">Nome da Conta</label>
+            <input type="text" id="fixedName" class="wealth-input" placeholder="Ex: Internet Fibra, Aluguel, Luz" required>
+          </div>
+          <div class="input-group">
+            <label for="fixedAmount">Valor Mensal (R$)</label>
+            <input type="number" id="fixedAmount" class="wealth-input" placeholder="Ex: 119.90" step="0.01" min="1" required>
+          </div>
+        </div>
+        <div class="input-row-grid" style="margin-top: 8px;">
+          <div class="input-group">
+            <label for="fixedDueDay">Dia do Vencimento</label>
+            <input type="number" id="fixedDueDay" class="wealth-input" placeholder="Ex: 10" min="1" max="31" value="10" required>
+          </div>
+          <div class="input-group">
+            <label for="fixedCategory">Categoria</label>
+            <select id="fixedCategory" class="wealth-input">
+              <option value="internet">Internet & Telefonia</option>
+              <option value="housing">Aluguel & Condomínio</option>
+              <option value="utilities">Energia & Água</option>
+              <option value="streaming">Streaming & Assinaturas</option>
+              <option value="education">Educação & Cursos</option>
+              <option value="other">Outros Fixos</option>
+            </select>
+          </div>
+        </div>
+        <button type="button" class="btn-primary" id="btnAddFixedExpense" style="width: 100%; margin-top: 10px;">Adicionar Conta Fixa</button>
+      </form>
+
+      <!-- Lista de Despesas Fixas Cadastradas -->
+      <h4 style="margin: 16px 0 8px 0; font-size: 13.5px; font-weight: 700; color: #0D1527;">Contas Cadastradas</h4>
+      <div id="fixedExpensesListContainer" style="display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;">
+        <!-- Renderizado dinamicamente via JS -->
+      </div>
+
+      <div class="modal-footer" style="margin-top: 20px;">
+        <button type="button" class="btn-primary" id="btnDoneFixedExpenses" style="width: 100%;">Concluir</button>
+      </div>
     </div>
   </div>
 

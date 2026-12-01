@@ -1,4 +1,4 @@
-﻿/**
+/**
  * AURA WEALTH - CORE APPLICATION LOGIC (ES6)
  * Sistema de Controle Financeiro & Cartões de Crédito Inteligente
  * 100% Integrado ao Supabase (PostgreSQL + RLS + Auth)
@@ -56,9 +56,8 @@ const DEFAULT_FINANCIAL_STATE = {
     { id: 'acc_checking', name: 'Conta Corrente', type: 'CHECKING', balance: 0.00, dotClass: 'nu' },
     { id: 'acc_invest', name: 'Investimentos & Poupança', type: 'INVESTMENT', balance: 0.00, dotClass: 'inter' }
   ],
-  cards: [
-    { id: 'card_1', name: 'Cartão Principal', creditLimit: 5000.00, balance: 0.00, closingDay: 8, dueDay: 15 }
-  ],
+  cards: [],
+  fixedExpenses: [],
   transactions: [],
   leaks: [],
   forecast: {
@@ -66,7 +65,8 @@ const DEFAULT_FINANCIAL_STATE = {
     projectedClosingBalance: 0.00,
     safeDailySpend: 0.00,
     inflowTotal: 0.00,
-    outflowTotal: 0.00
+    outflowTotal: 0.00,
+    fixedTotal: 0.00
   }
 };
 
@@ -75,37 +75,64 @@ const DEFAULT_FINANCIAL_STATE = {
 // =============================================================================
 class AuraStore {
   constructor() {
-    // SEMPRE inicializa com estado zerado — dados reais vêm do Supabase
     this.state = JSON.parse(JSON.stringify(DEFAULT_FINANCIAL_STATE));
-    // Limpa quaisquer dados antigos/demo do localStorage
-    try { localStorage.removeItem('aura_wealth_state'); } catch (e) {}
+    this.loadFromStorage();
     this.recalculateForecast();
   }
 
+  loadFromStorage() {
+    try {
+      // Limpa chave legada com possíveis dados fictícios antigos
+      localStorage.removeItem('aura_wealth_state');
+      const saved = localStorage.getItem('aura_wealth_real_state');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.user) this.state.user = Object.assign({}, this.state.user, parsed.user);
+          if (Array.isArray(parsed.accounts) && parsed.accounts.length > 0) this.state.accounts = parsed.accounts;
+          if (Array.isArray(parsed.cards)) this.state.cards = parsed.cards;
+          if (Array.isArray(parsed.fixedExpenses)) this.state.fixedExpenses = parsed.fixedExpenses;
+          if (Array.isArray(parsed.transactions)) this.state.transactions = parsed.transactions;
+        }
+      }
+    } catch (e) {
+      console.warn('Erro ao restaurar dados do armazenamento local:', e);
+    }
+  }
+
   persist() {
-    // Não persistir dados financeiros no localStorage — Supabase é a fonte da verdade
-    // (mantido apenas para compatibilidade com código legado)
+    try {
+      localStorage.setItem('aura_wealth_real_state', JSON.stringify({
+        user: this.state.user,
+        accounts: this.state.accounts,
+        cards: this.state.cards,
+        fixedExpenses: this.state.fixedExpenses,
+        transactions: this.state.transactions
+      }));
+    } catch (e) {
+      console.warn('Erro ao salvar no localStorage:', e);
+    }
   }
 
   reset() {
     this.state = JSON.parse(JSON.stringify(DEFAULT_FINANCIAL_STATE));
-    try { localStorage.removeItem('aura_wealth_state'); } catch (e) {}
+    try { localStorage.removeItem('aura_wealth_real_state'); } catch (e) {}
   }
 
   addTransaction(tx) {
     this.state.transactions.unshift(tx);
     
     // Se for compra no cartão de crédito: aumenta a fatura atual do cartão
-    if (tx.accountType === 'CREDIT_CARD' || tx.cardId) {
+    if (tx.accountType === 'CREDIT_CARD') {
       const card = this.state.cards.find(c => c.name === tx.account || c.id === tx.cardId);
       if (card) {
         card.balance = (parseFloat(card.balance) || 0) + Math.abs(tx.amount);
       }
     } else {
       // Se for conta corrente ou investimentos
-      const acc = this.state.accounts.find(a => a.name === tx.account);
+      const acc = this.state.accounts.find(a => a.name === tx.account || a.id === tx.cardId);
       if (acc) {
-        acc.balance += tx.amount;
+        acc.balance = (parseFloat(acc.balance) || 0) + tx.amount;
       }
     }
 
@@ -113,12 +140,29 @@ class AuraStore {
     this.persist();
   }
 
+  addFixedExpense(item) {
+    if (!this.state.fixedExpenses) this.state.fixedExpenses = [];
+    this.state.fixedExpenses.push(item);
+    this.recalculateForecast();
+    this.persist();
+  }
+
+  removeFixedExpense(id) {
+    if (!this.state.fixedExpenses) return;
+    this.state.fixedExpenses = this.state.fixedExpenses.filter(f => f.id !== id);
+    this.recalculateForecast();
+    this.persist();
+  }
+
   recalculateForecast() {
-    const checkingBalance = this.state.accounts
+    const checkingBalance = (this.state.accounts || [])
       .filter(a => a.type === 'CHECKING' || a.type === 'INVESTMENT')
       .reduce((sum, a) => sum + (parseFloat(a.balance) || 0), 0);
 
-    const totalInvoices = this.state.cards.reduce((sum, c) => sum + (parseFloat(c.balance) || 0), 0);
+    const totalInvoices = (this.state.cards || []).reduce((sum, c) => sum + (parseFloat(c.balance) || 0), 0);
+    const totalFixed = (this.state.fixedExpenses || []).reduce((sum, f) => sum + (parseFloat(f.amount) || 0), 0);
+
+    this.state.forecast.fixedTotal = totalFixed;
 
     // Patrimônio líquido disponível = saldo líquido em conta - faturas acumuladas de cartão
     const totalLiquid = checkingBalance - totalInvoices;
@@ -132,7 +176,7 @@ class AuraStore {
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
 
-    this.state.transactions.forEach(t => {
+    (this.state.transactions || []).forEach(t => {
       const amt = Math.abs(parseFloat(t.amount) || 0);
       const txDate = t.date ? new Date(t.date) : new Date();
       if (txDate.getMonth() === currentMonth && txDate.getFullYear() === currentYear) {
@@ -150,9 +194,10 @@ class AuraStore {
     const monthlyNet = parseFloat(this.state.user.monthlyNetIncome) || 0;
     let remainingBudget = 0;
     if (monthlyNet > 0) {
-      remainingBudget = Math.max(0, monthlyNet - outflow);
+      // Orçamento considera renda líquida deduzindo saídas realizadas e despesas fixas compromissadas
+      remainingBudget = Math.max(0, monthlyNet - outflow - totalFixed);
     } else {
-      remainingBudget = Math.max(0, totalLiquid);
+      remainingBudget = Math.max(0, totalLiquid - totalFixed);
     }
 
     const safeDaily = remainingBudget > 0 ? (remainingBudget / days) : 0;
@@ -225,6 +270,27 @@ class AuraApp {
     this.totalAvailableLimit = document.getElementById('totalAvailableLimit');
     this.cardsMiniList = document.getElementById('cardsMiniList');
     this.btnManageCards = document.getElementById('btnManageCards');
+
+    // Despesas Fixas & Recorrentes Dashboard
+    this.totalFixedAmount = document.getElementById('totalFixedAmount');
+    this.totalFixedCount = document.getElementById('totalFixedCount');
+    this.nextFixedDueDate = document.getElementById('nextFixedDueDate');
+    this.fixedExpensesMiniList = document.getElementById('fixedExpensesMiniList');
+    this.btnManageFixedExpenses = document.getElementById('btnManageFixedExpenses');
+    this.btnManageFixedProfile = document.getElementById('btnManageFixedProfile');
+    this.profileFixedSummary = document.getElementById('profileFixedSummary');
+
+    // Modal Despesas Fixas
+    this.modalFixedExpenses = document.getElementById('modalFixedExpenses');
+    this.btnCloseFixedModal = document.getElementById('btnCloseFixedModal');
+    this.formNewFixedExpense = document.getElementById('formNewFixedExpense');
+    this.fixedName = document.getElementById('fixedName');
+    this.fixedAmount = document.getElementById('fixedAmount');
+    this.fixedDueDay = document.getElementById('fixedDueDay');
+    this.fixedCategory = document.getElementById('fixedCategory');
+    this.btnAddFixedExpense = document.getElementById('btnAddFixedExpense');
+    this.fixedExpensesListContainer = document.getElementById('fixedExpensesListContainer');
+    this.btnDoneFixedExpenses = document.getElementById('btnDoneFixedExpenses');
 
     // Transactions List
     this.transactionListContainer = document.getElementById('transactionListContainer');
@@ -330,21 +396,27 @@ class AuraApp {
       const { data: { session }, error } = await this.supabase.auth.getSession();
       if (session && session.user) {
         this.currentUser = session.user;
-        this.store.reset(); // garante estado zerado antes de carregar do Supabase
         await this.loadUserData(session.user);
         this.showAppView();
       } else {
-        this.store.reset(); // garante estado zerado se não autenticado
-        this.showAuthView();
+        // Se o usuário já cadastrou dados (cartões, despesas, etc.) localmente, mantém no app
+        const hasLocalCards = this.store.state.cards && this.store.state.cards.length > 0;
+        const hasLocalIncome = this.store.state.user && this.store.state.user.monthlyNetIncome > 0;
+        const hasLocalFixed = this.store.state.fixedExpenses && this.store.state.fixedExpenses.length > 0;
+
+        if (hasLocalCards || hasLocalIncome || hasLocalFixed) {
+          this.showAppView();
+        } else {
+          this.showAuthView();
+        }
       }
 
       this.supabase.auth.onAuthStateChange(async (event, session) => {
         if (session && session.user) {
           this.currentUser = session.user;
-          this.store.reset(); // reseta ao trocar de usuário/sessão
           await this.loadUserData(session.user);
           this.showAppView();
-        } else {
+        } else if (event === 'SIGNED_OUT') {
           this.currentUser = null;
           this.store.reset();
           this.showAuthView();
@@ -352,7 +424,12 @@ class AuraApp {
       });
     } catch (e) {
       console.error('Erro ao verificar sessão Supabase:', e);
-      this.showAuthView();
+      // Fallback offline: se tem dados locais, mostra app
+      if (this.store.state.cards && this.store.state.cards.length > 0) {
+        this.showAppView();
+      } else {
+        this.showAuthView();
+      }
     }
   }
 
@@ -406,6 +483,7 @@ class AuraApp {
     if (this.btnLogoutUser) {
       this.btnLogoutUser.addEventListener('click', async () => {
         if (!confirm('Deseja realmente sair da sua conta no Aura Wealth?')) return;
+        this.store.reset();
         if (this.supabase) {
           await this.supabase.auth.signOut();
         }
@@ -509,6 +587,15 @@ class AuraApp {
       this.profileEmailSubtitle.textContent = userEmail;
     }
 
+    // Se havia dados locais de OUTRO usuário, limpa para não misturar contas
+    if (this.store.state.user?.id && this.store.state.user.id !== userId) {
+      this.store.reset();
+    }
+
+    const prevUser = this.store.state.user || {};
+    const prevCards = Array.isArray(this.store.state.cards) ? this.store.state.cards : [];
+    const prevAccounts = Array.isArray(this.store.state.accounts) ? this.store.state.accounts : [];
+
     try {
       // 1. Perfil
       let { data: profile } = await this.supabase
@@ -518,106 +605,143 @@ class AuraApp {
         .maybeSingle();
 
       if (!profile) {
-        const rawName = userMeta.name || userEmail.split('@')[0];
+        const rawName = prevUser.name && prevUser.name !== 'Meu Perfil'
+          ? prevUser.name
+          : (userMeta.name || userEmail.split('@')[0]);
         const newProfile = {
           id: userId,
           name: rawName,
           role: 'MEMBRO AURA',
-          monthly_net_income: 0.00,
-          hourly_wage: 0.00
+          monthly_net_income: prevUser.monthlyNetIncome || 0.00,
+          hourly_wage: prevUser.hourlyWage || 0.00
         };
         await this.supabase.from('profiles').insert(newProfile);
         profile = newProfile;
       }
 
-      const userName = profile.name || 'Membro Aura';
+      const userName = profile.name || prevUser.name || 'Membro Aura';
       const parts = userName.split(' ').filter(p => p.length > 0);
       const initials = parts.length > 1
         ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
         : userName.substring(0, 2).toUpperCase();
 
+      const dbIncome = parseFloat(profile.monthly_net_income);
+      const monthlyNetIncome = (!isNaN(dbIncome) && dbIncome > 0)
+        ? dbIncome
+        : (parseFloat(prevUser.monthlyNetIncome) || 0);
+
+      const workHours = parseFloat(profile.work_hours_per_month || prevUser.workHoursPerMonth || 160) || 160;
+      const dbWage = parseFloat(profile.hourly_wage);
+      const hourlyWage = (!isNaN(dbWage) && dbWage > 0)
+        ? dbWage
+        : (monthlyNetIncome > 0 ? parseFloat((monthlyNetIncome / workHours).toFixed(2)) : (parseFloat(prevUser.hourlyWage) || 0));
+
       this.store.state.user = {
         id: userId,
         email: userEmail,
         name: userName,
-        role: profile.role || 'MEMBRO AURA',
+        role: profile.role || prevUser.role || 'MEMBRO AURA',
         avatar: initials,
-        monthlyNetIncome: parseFloat(profile.monthly_net_income || 0),
-        salaryDay: profile.salary_day || 5,
-        fixedExpensesDay: profile.fixed_expenses_day || 10,
-        workHoursPerMonth: 160,
-        hourlyWage: parseFloat(profile.hourly_wage || 0),
-        geminiApiKey: ''
+        monthlyNetIncome: monthlyNetIncome,
+        salaryDay: profile.salary_day || prevUser.salaryDay || 5,
+        fixedExpensesDay: profile.fixed_expenses_day || prevUser.fixedExpensesDay || 10,
+        workHoursPerMonth: workHours,
+        hourlyWage: hourlyWage,
+        geminiApiKey: prevUser.geminiApiKey || ''
       };
 
       // 2. Contas & Cartões
-      let { data: accounts } = await this.supabase
+      let { data: accounts, error: accLoadErr } = await this.supabase
         .from('accounts')
         .select('*')
+        .eq('user_id', userId)
         .order('created_at', { ascending: true });
 
-      if (!accounts || accounts.length === 0) {
-        const initialAccounts = [
-          { user_id: userId, name: 'Conta Corrente', type: 'CHECKING', balance: 0.00 },
-          { user_id: userId, name: 'Cartão Nubank', type: 'CREDIT_CARD', balance: 0.00 }
-        ];
-        const { data: insertedAccounts } = await this.supabase.from('accounts').insert(initialAccounts).select();
-        accounts = insertedAccounts || initialAccounts;
-      }
+      if (!accLoadErr && accounts && accounts.length > 0) {
+        const bankAccounts = [];
+        const creditCards = [];
 
-      // Separa contas correntes/investimentos de cartões de crédito
-      const bankAccounts = [];
-      const creditCards = [];
+        accounts.forEach(a => {
+          if (a.type === 'CREDIT_CARD') {
+            const existingCard = prevCards.find(
+              c => c.id === a.id || (c.name && a.name && c.name.toLowerCase() === a.name.toLowerCase())
+            );
+            const dbLimit = parseFloat(a.credit_limit);
+            const resolvedLimit = (!isNaN(dbLimit) && dbLimit > 0)
+              ? dbLimit
+              : (parseFloat(existingCard?.creditLimit) || 0);
 
-      accounts.forEach(a => {
-        if (a.type === 'CREDIT_CARD') {
-          creditCards.push({
-            id: a.id,
-            name: a.name,
-            creditLimit: parseFloat(a.credit_limit || 5000),
-            balance: Math.abs(parseFloat(a.balance || 0)),
-            closingDay: a.closing_day || 8,
-            dueDay: a.due_day || 15
-          });
-        } else {
-          bankAccounts.push({
-            id: a.id,
-            name: a.name,
-            type: a.type,
-            balance: parseFloat(a.balance || 0),
-            dotClass: a.type === 'CHECKING' ? 'nu' : 'inter'
+            creditCards.push({
+              id: a.id,
+              name: a.name,
+              creditLimit: resolvedLimit,
+              balance: Math.abs(parseFloat(a.balance || 0)),
+              closingDay: a.closing_day || existingCard?.closingDay || 8,
+              dueDay: a.due_day || existingCard?.dueDay || 15
+            });
+          } else {
+            const existingAcc = prevAccounts.find(
+              acc => acc.id === a.id || acc.type === a.type
+            );
+            const dbBal = parseFloat(a.balance);
+            bankAccounts.push({
+              id: a.id,
+              name: a.name,
+              type: a.type,
+              balance: !isNaN(dbBal) ? dbBal : (parseFloat(existingAcc?.balance) || 0),
+              dotClass: a.type === 'CHECKING' ? 'nu' : 'inter'
+            });
+          }
+        });
+
+        if (creditCards.length > 0) {
+          this.store.state.cards = creditCards;
+        }
+        if (bankAccounts.length > 0) {
+          this.store.state.accounts = bankAccounts;
+        }
+      } else if (prevCards.length > 0) {
+        // Se não tem no banco ainda mas tem localmente, preserva os locais e tenta sincronizar
+        for (const c of prevCards) {
+          await this.supabase.from('accounts').insert({
+            user_id: userId,
+            name: c.name,
+            type: 'CREDIT_CARD',
+            balance: c.balance || 0
           });
         }
-      });
-
-      this.store.state.accounts = bankAccounts;
-      this.store.state.cards = creditCards;
+      }
 
       // 3. Transações
-      let { data: transactions } = await this.supabase
+      let { data: transactions, error: txLoadErr } = await this.supabase
         .from('transactions')
         .select('*')
+        .eq('user_id', userId)
         .order('created_at', { ascending: false })
         .limit(30);
 
-      this.store.state.transactions = (transactions || []).map(t => {
-        const isIncome = t.direction === 'INFLOW' || parseFloat(t.amount) > 0;
-        return {
-          id: t.id,
-          description: t.description,
-          cleanMerchant: t.description,
-          amount: parseFloat(t.amount),
-          direction: t.direction,
-          category: t.category,
-          categoryLabel: isIncome ? 'RECEITA' : (t.category ? t.category.replace('needs_', '').replace('wants_', '').toUpperCase() : 'COMPRA'),
-          dateLabel: 'RECENTE',
-          account: t.account_name || 'Cartão',
-          accountType: t.account_type || (t.account_name && t.account_name.toLowerCase().includes('cartão') ? 'CREDIT_CARD' : 'CHECKING'),
-          method: t.payment_method || 'CREDIT_CARD',
-          installments: t.installments || 1,
-          date: t.created_at || new Date().toISOString()
-        };
-      });
+      if (!txLoadErr && Array.isArray(transactions)) {
+        if (transactions.length > 0 || (this.store.state.transactions || []).length === 0) {
+          this.store.state.transactions = transactions.map(t => {
+            const isIncome = t.direction === 'INFLOW' || parseFloat(t.amount) > 0;
+            return {
+              id: t.id,
+              description: t.description,
+              cleanMerchant: t.description,
+              amount: parseFloat(t.amount),
+              direction: t.direction,
+              category: t.category,
+              categoryLabel: isIncome ? 'RECEITA' : (t.category ? t.category.replace('needs_', '').replace('wants_', '').toUpperCase() : 'COMPRA'),
+              dateLabel: 'RECENTE',
+              account: t.account_name || 'Cartão',
+              accountType: t.account_type || (t.payment_method === 'DEBIT_CARD' ? 'CHECKING' : 'CREDIT_CARD'),
+              method: t.payment_method || 'CREDIT_CARD',
+              installments: t.installments || 1,
+              date: t.created_at || new Date().toISOString()
+            };
+          });
+        }
+      }
 
       this.store.recalculateForecast();
       this.store.persist();
@@ -654,6 +778,13 @@ class AuraApp {
     if (this.btnEditDatesProfile) this.btnEditDatesProfile.addEventListener('click', () => this.openOnboardingModal(1));
     if (this.btnQuickAdjustReal) this.btnQuickAdjustReal.addEventListener('click', () => this.openOnboardingModal(1));
     if (this.btnOpenEditProfile) this.btnOpenEditProfile.addEventListener('click', () => this.openOnboardingModal(1));
+
+    // Ações de Despesas Fixas (Internet, Aluguel, etc.)
+    if (this.btnManageFixedExpenses) this.btnManageFixedExpenses.addEventListener('click', () => this.openFixedModal());
+    if (this.btnManageFixedProfile) this.btnManageFixedProfile.addEventListener('click', () => this.openFixedModal());
+    if (this.btnCloseFixedModal) this.btnCloseFixedModal.addEventListener('click', () => this.closeFixedModal());
+    if (this.btnDoneFixedExpenses) this.btnDoneFixedExpenses.addEventListener('click', () => this.closeFixedModal());
+    if (this.btnAddFixedExpense) this.btnAddFixedExpense.addEventListener('click', () => this.handleAddFixedExpense());
 
     // Zerar Dados
     if (this.btnClearTestData) this.btnClearTestData.addEventListener('click', () => this.clearTestDataAndReset());
@@ -711,6 +842,7 @@ class AuraApp {
   renderAll() {
     this.renderHeaderBalances();
     this.renderCardsOverview();
+    this.renderFixedExpensesOverview();
     this.renderTransactions();
     this.renderFuturo();
     this.renderProfile();
@@ -787,6 +919,175 @@ class AuraApp {
     });
 
     this.cardsMiniList.innerHTML = html;
+  }
+
+  renderFixedExpensesOverview() {
+    const fixed = this.store.state.fixedExpenses || [];
+    const totalAmount = fixed.reduce((sum, f) => sum + (parseFloat(f.amount) || 0), 0);
+
+    if (this.totalFixedAmount) {
+      this.totalFixedAmount.textContent = `R$ ${this.formatCurrency(totalAmount)}`;
+    }
+    if (this.totalFixedCount) {
+      this.totalFixedCount.textContent = `${fixed.length}`;
+    }
+
+    if (this.nextFixedDueDate) {
+      if (fixed.length === 0) {
+        this.nextFixedDueDate.textContent = 'Nenhum';
+      } else {
+        const today = new Date().getDate();
+        const sorted = [...fixed].sort((a, b) => {
+          const diffA = (a.dueDay >= today) ? (a.dueDay - today) : (a.dueDay + 31 - today);
+          const diffB = (b.dueDay >= today) ? (b.dueDay - today) : (b.dueDay + 31 - today);
+          return diffA - diffB;
+        });
+        const next = sorted[0];
+        const nextDiff = (next.dueDay >= today) ? (next.dueDay - today) : (next.dueDay + 31 - today);
+        const dayLabel = nextDiff === 0 ? 'Hoje' : `Em ${nextDiff}d (dia ${next.dueDay})`;
+        this.nextFixedDueDate.textContent = `${escapeHTML(next.name).substring(0, 8)} • ${dayLabel}`;
+      }
+    }
+
+    if (this.profileFixedSummary) {
+      this.profileFixedSummary.textContent = `${fixed.length} conta(s) cadastrada(s) • Total R$ ${this.formatCurrency(totalAmount)}/mês`;
+    }
+
+    if (!this.fixedExpensesMiniList) return;
+
+    if (fixed.length === 0) {
+      this.fixedExpensesMiniList.innerHTML = `
+        <div style="text-align: center; padding: 12px; font-size: 12px; color: #94A3B8;">
+          Nenhuma conta fixa cadastrada. Clique em "+ Gerenciar" para adicionar Internet, Aluguel, etc.
+        </div>
+      `;
+      return;
+    }
+
+    const todayDay = new Date().getDate();
+    let html = '';
+    fixed.forEach(f => {
+      const due = f.dueDay || 10;
+      let dueText = `Vence dia ${due}`;
+      if (due >= todayDay) {
+        const diff = due - todayDay;
+        dueText = diff === 0 ? 'Vence hoje!' : `Vence em ${diff} dia(s) (dia ${due})`;
+      } else {
+        dueText = `Vencimento dia ${due}`;
+      }
+
+      html += `
+        <div class="card-mini-row">
+          <div>
+            <div class="card-mini-title">${escapeHTML(f.name)}</div>
+            <div class="card-mini-sub">${dueText}</div>
+          </div>
+          <div class="card-mini-invoice text-coral">
+            R$ ${this.formatCurrency(f.amount)}
+          </div>
+        </div>
+      `;
+    });
+
+    this.fixedExpensesMiniList.innerHTML = html;
+  }
+
+  openFixedModal() {
+    if (this.modalFixedExpenses) {
+      this.modalFixedExpenses.classList.remove('hidden');
+      this.renderFixedExpensesModalList();
+      if (this.fixedName) this.fixedName.focus();
+    }
+  }
+
+  closeFixedModal() {
+    if (this.modalFixedExpenses) {
+      this.modalFixedExpenses.classList.add('hidden');
+    }
+    this.renderAll();
+  }
+
+  handleAddFixedExpense() {
+    const name = (this.fixedName?.value || '').trim();
+    const amount = parseFloat(this.fixedAmount?.value);
+    const dueDay = parseInt(this.fixedDueDay?.value) || 10;
+    const category = this.fixedCategory?.value || 'internet';
+
+    if (!name || isNaN(amount) || amount <= 0) {
+      alert('Informe o nome da conta e um valor válido.');
+      return;
+    }
+
+    const newItem = {
+      id: 'fix_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      name: name,
+      amount: amount,
+      dueDay: Math.min(31, Math.max(1, dueDay)),
+      category: category
+    };
+
+    this.store.addFixedExpense(newItem);
+
+    if (this.fixedName) this.fixedName.value = '';
+    if (this.fixedAmount) this.fixedAmount.value = '';
+    if (this.fixedDueDay) this.fixedDueDay.value = '10';
+
+    this.renderFixedExpensesModalList();
+    this.renderAll();
+    this.showToast(`Conta "${name}" adicionada com sucesso!`);
+  }
+
+  handleRemoveFixedExpense(id) {
+    this.store.removeFixedExpense(id);
+    this.renderFixedExpensesModalList();
+    this.renderAll();
+    this.showToast('Conta fixa removida.');
+  }
+
+  renderFixedExpensesModalList() {
+    if (!this.fixedExpensesListContainer) return;
+    const fixed = this.store.state.fixedExpenses || [];
+
+    if (fixed.length === 0) {
+      this.fixedExpensesListContainer.innerHTML = `
+        <div style="text-align: center; padding: 16px; color: #94A3B8; font-size: 13px;">
+          Nenhuma despesa fixa cadastrada ainda.
+        </div>
+      `;
+      return;
+    }
+
+    let html = '';
+    fixed.forEach(f => {
+      html += `
+        <div class="fixed-item-card">
+          <div class="fixed-item-left">
+            <div>
+              <div class="fixed-item-title">${escapeHTML(f.name)}</div>
+              <div class="fixed-item-sub">Vence todo dia ${f.dueDay}</div>
+            </div>
+          </div>
+          <div class="fixed-item-right">
+            <span class="fixed-item-amount text-coral">R$ ${this.formatCurrency(f.amount)}</span>
+            <button type="button" class="fixed-btn-delete" data-id="${f.id}" title="Remover conta">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `;
+    });
+
+    this.fixedExpensesListContainer.innerHTML = html;
+
+    this.fixedExpensesListContainer.querySelectorAll('.fixed-btn-delete').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        this.handleRemoveFixedExpense(id);
+      });
+    });
   }
 
   renderTransactions() {
@@ -889,12 +1190,13 @@ class AuraApp {
     if (this.txAccount) {
       let options = '';
       cards.forEach(c => {
-        const avail = Math.max(0, (c.creditLimit || 5000) - (c.balance || 0));
+        const limit = parseFloat(c.creditLimit) || 0;
+        const avail = Math.max(0, limit - (c.balance || 0));
         options += `<option value="${escapeHTML(c.name)}" data-type="CREDIT_CARD" data-id="${c.id}">${escapeHTML(c.name)} (Disp: R$ ${this.formatCurrency(avail)})</option>`;
       });
 
       accounts.forEach(a => {
-        options += `<option value="${escapeHTML(a.name)}" data-type="${a.type}" data-id="${a.id}">🏦 ${escapeHTML(a.name)} (Saldo: R$ ${this.formatCurrency(a.balance)})</option>`;
+        options += `<option value="${escapeHTML(a.name)}" data-type="${a.type}" data-id="${a.id}">${escapeHTML(a.name)} (Saldo: R$ ${this.formatCurrency(a.balance)})</option>`;
       });
 
       this.txAccount.innerHTML = options;
@@ -904,7 +1206,9 @@ class AuraApp {
     if (this.selectPurchaseCard) {
       let options = '';
       cards.forEach(c => {
-        options += `<option value="${escapeHTML(c.name)}" data-id="${c.id}">${escapeHTML(c.name)} (Limite R$ ${this.formatCurrency(c.creditLimit)})</option>`;
+        const limit = parseFloat(c.creditLimit) || 0;
+        const avail = Math.max(0, limit - (c.balance || 0));
+        options += `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)} (Limite: R$ ${this.formatCurrency(limit)} | Disp: R$ ${this.formatCurrency(avail)})</option>`;
       });
       if (cards.length === 0) {
         options = '<option value="">Nenhum cartão cadastrado</option>';
@@ -1007,11 +1311,25 @@ class AuraApp {
           payment_method: accountType === 'CREDIT_CARD' ? 'CREDIT_CARD' : 'DEBIT_CARD'
         });
 
-        // Se for cartão, atualiza a fatura no banco
-        if (accountType === 'CREDIT_CARD' && accountId) {
-          const targetCard = this.store.state.cards.find(c => c.id === accountId);
+        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+        if (accountType === 'CREDIT_CARD') {
+          const targetCard = this.store.state.cards.find(c => c.id === accountId || c.name === accountName);
           if (targetCard) {
-            await this.supabase.from('accounts').update({ balance: targetCard.balance }).eq('id', accountId);
+            if (isUuid(targetCard.id)) {
+              await this.supabase.from('accounts').update({ balance: targetCard.balance }).eq('id', targetCard.id);
+            } else {
+              await this.supabase.from('accounts').update({ balance: targetCard.balance }).eq('user_id', this.currentUser.id).eq('name', targetCard.name);
+            }
+          }
+        } else {
+          const targetAcc = this.store.state.accounts.find(a => a.id === accountId || a.name === accountName);
+          if (targetAcc) {
+            if (isUuid(targetAcc.id)) {
+              await this.supabase.from('accounts').update({ balance: targetAcc.balance }).eq('id', targetAcc.id);
+            } else {
+              await this.supabase.from('accounts').update({ balance: targetAcc.balance }).eq('user_id', this.currentUser.id).eq('name', targetAcc.name);
+            }
           }
         }
       } catch (err) {
@@ -1054,7 +1372,7 @@ class AuraApp {
     // Cartão selecionado
     const cardName = this.selectPurchaseCard?.value || 'Cartão';
     const targetCard = (this.store.state.cards || []).find(c => c.name === cardName);
-    const cardLimit = targetCard ? (targetCard.creditLimit || 5000) : 5000;
+    const cardLimit = targetCard ? (parseFloat(targetCard.creditLimit) || 0) : 0;
     const cardInvoice = targetCard ? (targetCard.balance || 0) : 0;
     const limitAvailable = Math.max(0, cardLimit - cardInvoice);
 
@@ -1139,7 +1457,7 @@ class AuraApp {
       tableHtml += `
         <div class="sim-row ${isRec ? 'recommended' : ''}">
           <div class="sim-left">
-            ${n}x de R$ ${this.formatCurrency(partVal)} ${isRec ? '⭐ <strong>Ideal</strong>' : ''}
+            ${n}x de R$ ${this.formatCurrency(partVal)} ${isRec ? '<strong>(Ideal)</strong>' : ''}
           </div>
           <div class="sim-right">
             <span class="sim-share">${shareOfMargin}% da margem</span>
@@ -1230,7 +1548,17 @@ class AuraApp {
 
   renderOnboardingCardItems() {
     if (!this.obCardsContainer) return;
-    const cards = this.store.state.cards || [];
+    if (!this.store.state.cards || this.store.state.cards.length === 0) {
+      this.store.state.cards = [{
+        id: 'card_' + Date.now(),
+        name: 'Cartão Principal',
+        creditLimit: 0,
+        balance: 0,
+        closingDay: 8,
+        dueDay: 15
+      }];
+    }
+    const cards = this.store.state.cards;
     let html = '';
 
     cards.forEach((c, idx) => {
@@ -1363,32 +1691,86 @@ class AuraApp {
     this.renderAll();
     this.showToast('Configuração salva com sucesso!');
 
-    // Sincronização com Supabase
+    // Sincronização com Supabase (com fallback automático para colunas opcionais)
     if (this.supabase && this.currentUser) {
       try {
-        await this.supabase.from('profiles').upsert({
+        const { error: profErr } = await this.supabase.from('profiles').upsert({
           id: this.currentUser.id,
           name: name,
           monthly_net_income: netIncome,
+          salary_day: salaryDay,
+          fixed_expenses_day: fixedDay,
+          work_hours_per_month: workHours,
           hourly_wage: wage
         });
 
-        // Atualiza conta corrente
-        await this.supabase.from('accounts').upsert({
-          user_id: this.currentUser.id,
-          name: 'Conta Corrente',
-          type: 'CHECKING',
-          balance: checkingVal
-        });
+        if (profErr) {
+          await this.supabase.from('profiles').upsert({
+            id: this.currentUser.id,
+            name: name,
+            monthly_net_income: netIncome,
+            hourly_wage: wage
+          });
+        }
 
-        // Atualiza cartões de crédito
+        // Limpa e reinsere contas do usuário para evitar duplicidade
+        await this.supabase.from('accounts').delete().eq('user_id', this.currentUser.id);
+
+        const accountsWithMeta = [
+          {
+            user_id: this.currentUser.id,
+            name: 'Conta Corrente',
+            type: 'CHECKING',
+            balance: checkingVal
+          },
+          {
+            user_id: this.currentUser.id,
+            name: 'Investimentos & Poupança',
+            type: 'INVESTMENT',
+            balance: investVal
+          }
+        ];
+
         for (const c of updatedCards) {
-          await this.supabase.from('accounts').upsert({
+          accountsWithMeta.push({
             user_id: this.currentUser.id,
             name: c.name,
             type: 'CREDIT_CARD',
-            balance: c.balance
+            balance: c.balance,
+            credit_limit: c.creditLimit,
+            closing_day: c.closingDay,
+            due_day: c.dueDay
           });
+        }
+
+        let { data: insertedAccs, error: accErr } = await this.supabase
+          .from('accounts')
+          .insert(accountsWithMeta)
+          .select();
+
+        if (accErr) {
+          const basicAccounts = accountsWithMeta.map(({ user_id, name: accName, type, balance }) => ({
+            user_id,
+            name: accName,
+            type,
+            balance
+          }));
+          const fallbackRes = await this.supabase.from('accounts').insert(basicAccounts).select();
+          insertedAccs = fallbackRes.data;
+        }
+
+        // Atualiza os IDs locais com os UUIDs reais retornados pelo Supabase
+        if (Array.isArray(insertedAccs)) {
+          insertedAccs.forEach(row => {
+            if (row.type === 'CREDIT_CARD') {
+              const match = this.store.state.cards.find(c => c.name === row.name);
+              if (match) match.id = row.id;
+            } else {
+              const matchAcc = this.store.state.accounts.find(a => a.type === row.type);
+              if (matchAcc) matchAcc.id = row.id;
+            }
+          });
+          this.store.persist();
         }
       } catch (e) {
         console.error('Erro salvando onboarding no Supabase:', e);
@@ -1400,24 +1782,29 @@ class AuraApp {
   // RESET / LIMPEZA DE DADOS
   // ===========================================================================
   async clearTestDataAndReset() {
-    if (!confirm('Deseja limpar todos os dados de teste e configurar seus cartões e saldos reais do zero?')) {
+    if (!confirm('Deseja limpar todos os dados e configurar seus cartões, contas fixas e saldos reais do zero?')) {
       return;
     }
 
     if (this.supabase && this.currentUser) {
       try {
         await this.supabase.from('transactions').delete().eq('user_id', this.currentUser.id);
-        await this.supabase.from('accounts').update({ balance: 0.00 }).eq('user_id', this.currentUser.id);
+        await this.supabase.from('accounts').delete().eq('user_id', this.currentUser.id);
+        await this.supabase.from('profiles').update({ monthly_net_income: 0, hourly_wage: 0 }).eq('id', this.currentUser.id);
       } catch (e) {
         console.error('Erro limpando dados no Supabase:', e);
       }
     }
 
     this.store.reset();
+    if (this.currentUser) {
+      this.store.state.user.id = this.currentUser.id;
+      this.store.state.user.email = this.currentUser.email || '';
+    }
     localStorage.removeItem('aura_wealth_state');
 
     this.renderAll();
-    this.showToast('Dados de teste removidos! Vamos configurar seus cartões reais.');
+    this.showToast('Dados limpos! Vamos configurar suas informações reais.');
     this.openOnboardingModal(1);
   }
 
