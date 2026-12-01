@@ -278,15 +278,38 @@ body::before {
 }
 
 .btn-primary {
-  background: var(--accent-emerald);
-  color: #060A12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: 12px;
+  border: none;
+  background: var(--wealth-hero-navy);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 700;
-  box-shadow: 0 4px 16px rgba(0, 240, 144, 0.25);
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(13, 21, 39, 0.16);
+  transition: all 0.2s ease;
 }
 
 .btn-primary:hover {
-  filter: brightness(1.08);
+  background: #16213B;
   transform: translateY(-1px);
+}
+
+.app-topbar .btn-action.btn-primary {
+  background: #FFFFFF;
+  color: var(--wealth-hero-navy);
+  border-radius: var(--radius-full);
+  padding: 8px 16px;
+  box-shadow: none;
+}
+
+.app-topbar .btn-action.btn-primary:hover {
+  background: #F1F5F9;
 }
 
 .btn-icon {
@@ -787,7 +810,7 @@ body::before {
 }
 
 .wealth-futuro-tag svg {
-  color: var(--accent-emerald);
+  color: #CBD5E1;
 }
 
 .wealth-futuro-sub {
@@ -1261,9 +1284,9 @@ body::before {
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 1px;
-  color: var(--accent-emerald);
+  color: #CBD5E1;
   text-transform: uppercase;
 }
 
@@ -1528,23 +1551,30 @@ body::before {
 .modal-footer {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 10px;
   margin-top: 20px;
 }
 
 .btn-secondary {
-  padding: 8px 16px;
-  background: transparent;
-  border: 1px solid var(--wealth-input-border);
-  border-radius: var(--radius-full);
-  color: var(--wealth-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px 18px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  color: #334155;
+  font-family: inherit;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
+  transition: all 0.2s ease;
 }
 
 .btn-secondary:hover {
-  background: #F1F5F9;
+  background: #E2E8F0;
   color: var(--wealth-text-dark);
 }
 
@@ -1597,27 +1627,85 @@ body::before {
   pointer-events: none;
 }
 
+@media (max-width: 600px) {
+  .toast-container {
+    left: 16px;
+    right: 16px;
+    bottom: 80px;
+    align-items: center;
+  }
+}
+
 .toast {
   background: #0D1527;
-  border: 1px solid rgba(0, 240, 144, 0.3);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 30px rgba(13, 21, 39, 0.28);
   color: #FFFFFF;
-  padding: 12px 18px;
-  border-radius: var(--radius-md);
+  padding: 13px 16px;
+  border-radius: 14px;
   font-size: 13px;
   font-weight: 600;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  max-width: 380px;
   animation: slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: auto;
 }
 
-@keyframes slideInToast {
-  from { transform: translateX(100%); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
+.toast svg {
+  flex-shrink: 0;
+  color: #CBD5E1;
 }
 
+@keyframes slideInToast {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Custom Modern Confirmation Modal */
+.confirm-modal-card {
+  max-width: 340px !important;
+  text-align: center;
+  padding: 26px 22px 22px !important;
+  border-radius: 22px !important;
+}
+
+.confirm-modal-icon {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  color: var(--wealth-hero-navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 14px;
+}
+
+.confirm-modal-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--wealth-text-dark);
+  margin: 0 0 8px;
+}
+
+.confirm-modal-message {
+  font-size: 13px;
+  color: var(--wealth-text-muted);
+  line-height: 1.5;
+  margin: 0 0 22px;
+}
+
+.confirm-modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.confirm-modal-actions button {
+  flex: 1;
 }
 
 /* ==========================================================================
@@ -1822,8 +1910,15 @@ body::before {
 }
 
 .wealth-empty-state .empty-icon {
-  font-size: 32px;
-  margin-bottom: 10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #F1F5F9;
+  color: #64748B;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
 }
 
 .wealth-empty-state .empty-title {
@@ -2074,8 +2169,8 @@ body::before {
 }
 
 .step-indicator.done {
-  background: #D1FAE5;
-  color: #065F46;
+  background: #E2E8F0;
+  color: var(--wealth-hero-navy);
 }
 
 .ob-section-intro {

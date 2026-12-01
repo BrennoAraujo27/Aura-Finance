@@ -375,6 +375,14 @@ class AuraApp {
     this.btnClearApiKey = document.getElementById('btnClearApiKey');
     this.inputApiKey = document.getElementById('inputApiKey');
 
+    // Modal Confirmação Personalizada
+    this.modalConfirm = document.getElementById('modalConfirm');
+    this.confirmModalIcon = document.getElementById('confirmModalIcon');
+    this.confirmModalTitle = document.getElementById('confirmModalTitle');
+    this.confirmModalMessage = document.getElementById('confirmModalMessage');
+    this.btnConfirmCancel = document.getElementById('btnConfirmCancel');
+    this.btnConfirmOk = document.getElementById('btnConfirmOk');
+
     // Dynamic Island & Toasts
     this.phoneDynamicIsland = document.querySelector('.phone-dynamic-island');
     this.islandNotification = document.getElementById('islandNotification');
@@ -482,7 +490,13 @@ class AuraApp {
 
     if (this.btnLogoutUser) {
       this.btnLogoutUser.addEventListener('click', async () => {
-        if (!confirm('Deseja realmente sair da sua conta no Aura Wealth?')) return;
+        const confirmed = await this.showConfirmModal({
+          title: 'Sair da Conta',
+          message: 'Deseja realmente desconectar da sua conta Aura Wealth neste dispositivo?',
+          confirmText: 'Sair da Conta',
+          icon: 'logout'
+        });
+        if (!confirmed) return;
         this.store.reset();
         if (this.supabase) {
           await this.supabase.auth.signOut();
@@ -1014,7 +1028,7 @@ class AuraApp {
     const category = this.fixedCategory?.value || 'internet';
 
     if (!name || isNaN(amount) || amount <= 0) {
-      alert('Informe o nome da conta e um valor válido.');
+      this.showToast('Informe o nome da conta e um valor válido.', 'error');
       return;
     }
 
@@ -1099,7 +1113,9 @@ class AuraApp {
     if (txs.length === 0) {
       this.transactionListContainer.innerHTML = `
         <div class="wealth-empty-state">
-          <div class="empty-icon"></div>
+          <div class="empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          </div>
           <div class="empty-title">Nenhuma compra registrada ainda</div>
           <p class="empty-desc">Clique no botão "+ Registrar Compra" para lançar compras manuais nos seus cartões ou débito.</p>
         </div>
@@ -1263,7 +1279,7 @@ class AuraApp {
     const installments = isInstallment ? (parseInt(this.txInstallments?.value) || 1) : 1;
 
     if (!desc || isNaN(amountVal) || amountVal <= 0) {
-      alert('Por favor, informe o que comprou e o valor válido.');
+      this.showToast('Informe o que comprou e um valor válido.', 'error');
       return;
     }
 
@@ -1347,7 +1363,7 @@ class AuraApp {
     const itemAmount = parseFloat(this.inputItemAmount?.value);
 
     if (!itemName || isNaN(itemAmount) || itemAmount <= 0) {
-      alert('Por favor, informe o que deseja comprar e o valor total.');
+      this.showToast('Informe o item e o valor total da compra.', 'error');
       return;
     }
 
@@ -1782,9 +1798,13 @@ class AuraApp {
   // RESET / LIMPEZA DE DADOS
   // ===========================================================================
   async clearTestDataAndReset() {
-    if (!confirm('Deseja limpar todos os dados e configurar seus cartões, contas fixas e saldos reais do zero?')) {
-      return;
-    }
+    const confirmed = await this.showConfirmModal({
+      title: 'Zerar Dados Financeiros',
+      message: 'Todos os lançamentos, cartões, contas fixas e saldos atuais serão redefinidos para você iniciar uma nova configuração do zero.',
+      confirmText: 'Sim, Zerar Dados',
+      icon: 'reset'
+    });
+    if (!confirmed) return;
 
     if (this.supabase && this.currentUser) {
       try {
@@ -1867,11 +1887,57 @@ class AuraApp {
     if (activeBtn) activeBtn.classList.add('active');
   }
 
-  showToast(message) {
+  showConfirmModal({ title = 'Confirmar ação', message = '', confirmText = 'Confirmar', cancelText = 'Cancelar', icon = 'alert' }) {
+    return new Promise((resolve) => {
+      if (!this.modalConfirm) {
+        resolve(false);
+        return;
+      }
+
+      if (this.confirmModalTitle) this.confirmModalTitle.textContent = title;
+      if (this.confirmModalMessage) this.confirmModalMessage.textContent = message;
+      if (this.btnConfirmOk) this.btnConfirmOk.textContent = confirmText;
+      if (this.btnConfirmCancel) this.btnConfirmCancel.textContent = cancelText;
+
+      if (this.confirmModalIcon) {
+        if (icon === 'reset') {
+          this.confirmModalIcon.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
+        } else if (icon === 'logout') {
+          this.confirmModalIcon.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
+        } else {
+          this.confirmModalIcon.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        }
+      }
+
+      const cleanup = (result) => {
+        this.modalConfirm.classList.add('hidden');
+        if (this.btnConfirmOk) this.btnConfirmOk.removeEventListener('click', onOk);
+        if (this.btnConfirmCancel) this.btnConfirmCancel.removeEventListener('click', onCancel);
+        this.modalConfirm.removeEventListener('click', onBackdrop);
+        resolve(result);
+      };
+
+      const onOk = () => cleanup(true);
+      const onCancel = () => cleanup(false);
+      const onBackdrop = (e) => {
+        if (e.target === this.modalConfirm) cleanup(false);
+      };
+
+      if (this.btnConfirmOk) this.btnConfirmOk.addEventListener('click', onOk);
+      if (this.btnConfirmCancel) this.btnConfirmCancel.addEventListener('click', onCancel);
+      this.modalConfirm.addEventListener('click', onBackdrop);
+      this.modalConfirm.classList.remove('hidden');
+    });
+  }
+
+  showToast(message, type = 'success') {
     if (!this.toastContainer) return;
     const toast = document.createElement('div');
     toast.className = 'toast';
-    toast.innerHTML = `<span>✨</span> <span>${escapeHTML(message)}</span>`;
+    const iconSvg = type === 'error'
+      ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+      : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
+    toast.innerHTML = `${iconSvg}<span>${escapeHTML(message)}</span>`;
     this.toastContainer.appendChild(toast);
 
     setTimeout(() => {
